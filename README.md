@@ -60,8 +60,8 @@ The [Releases](https://github.com/unpins/pciutils/releases) page has standalone 
   The `pcilib.7` C API page is not: this binary ships the programs, not a
   linkable library.
 - Backends: Linux sysfs, Windows `cfgmgr32` (driverless — `lspci` lists with no
-  admin, but `setpci` cannot write there), macOS IOKit. Windows is cross-built
-  with mingw; the `.exe` has no companion DLLs.
+  admin, but `setpci` cannot write there), macOS IOKit. Windows is built
+  with mingw-w64.
 - `setpci` does no permission check: run without root it prints `pcilib: Cannot
   open ...` to stderr but still exits 0 — upstream behaviour, so don't rely on
   its exit status to detect a denied write.
