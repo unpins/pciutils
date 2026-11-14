@@ -33,13 +33,13 @@ Listing devices needs no privilege on Linux and Windows — no `sudo`, no admini
 
 ```bash
 nix build github:unpins/pciutils
-./result/bin/pciutils --version
+./result/bin/pciutils --unpin-program=lspci --version
 ```
 
 Or run directly:
 
 ```bash
-nix run github:unpins/pciutils -- --version
+nix run github:unpins/pciutils -- --unpin-program=lspci --version
 ```
 
 The first invocation will offer to add the [unpins.cachix.org](https://unpins.cachix.org) substituter so most pulls come pre-built.
