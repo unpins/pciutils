@@ -37,11 +37,13 @@
     let
       ulib = unpins-lib.lib;
       # Everything both the native and the mingw build need. `pkgs` is the
-      # x86_64-linux root in either case (the cross set lives inside
-      # mingwStaticCross), so buildPackages resolves the same way.
+      # target's package set; buildPackages gives the tools that run on the
+      # build host (xxd, hwdata).
       pciTweaks = { pkgs, isDarwin ? false, isWindows ? false }: drv:
         drv.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [ ./pciutils-embed-ids.patch ];
+          patches = (old.patches or [ ]) ++ [ ./pciutils-embed-ids.patch ]
+            ++ pkgs.lib.optional isWindows ./pciutils-mingw-clang.patch
+            ++ pkgs.lib.optional isDarwin ./pciutils-darwin-no-resolv.patch;
           nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.buildPackages.xxd ];
           # `which` is only used by update-pciids (a runtime script we don't
           # ship); on the mingw cross its which.c calls geteuid() (absent on
@@ -54,34 +56,6 @@
           postPatch = (old.postPatch or "") + ''
             xxd -i -n embedded_pci_ids \
               ${pkgs.buildPackages.hwdata}/share/hwdata/pci.ids > lib/embedded_pci_ids.h
-          '' + pkgs.lib.optionalString isWindows ''
-            # lib/i386-io-windows.h uses the compiler's own __readeflags only when
-            # __GNUC__ >= 4.9, and clang answers 4.2 to that question — so it took
-            # the hand-rolled branch below and redefined an intrinsic clang already
-            # has. Route clang to <x86intrin.h>, which is the branch meant for a
-            # compiler that provides one.
-            substituteInPlace lib/i386-io-windows.h \
-              --replace-fail \
-                '#elif defined(__GNUC__) && ((__GNUC__ == 4 && __GNUC_MINOR__ >= 9) || (__GNUC__ > 4))' \
-                '#elif defined(__clang__) || (defined(__GNUC__) && ((__GNUC__ == 4 && __GNUC_MINOR__ >= 9) || (__GNUC__ > 4)))'
-            # Same shape, one file over: init.c aliases __ImageBase onto
-            # _image_base__, the name GNU ld used before 2.19 — so the alias
-            # points AT the symbol it means to stand in for. lld goes the other
-            # way and defines __ImageBase itself, leaving _image_base__ undefined,
-            # and clang answers __GNUC__ so the asm gets compiled anyway.
-            substituteInPlace lib/init.c \
-              --replace-fail '#ifdef __GNUC__' '#if defined(__GNUC__) && !defined(__clang__)'
-          '' + pkgs.lib.optionalString isDarwin ''
-            # pciutils' lib/configure hardcodes `-lresolv` into the darwin
-            # WITH_LIBS line, UNCONDITIONALLY (it's on the platform branch, not
-            # gated by DNS). With DNS=no the resolver is unused, and the engine's
-            # apple-sdk sysroot ships no libresolv to link against, so ld64.lld
-            # fails "library not found for -lresolv". Drop just the -lresolv token
-            # and keep the -framework CoreFoundation/IOKit the IOKit backend needs.
-            substituteInPlace lib/configure \
-              --replace-fail \
-                'WITH_LIBS+=-lresolv -framework CoreFoundation -framework IOKit' \
-                'WITH_LIBS+=-framework CoreFoundation -framework IOKit'
           '';
           # nixpkgs' postInstall copies pci.ids from the HOST `hwdata` into
           # $out/share/pci.ids. We embed pci.ids (postPatch above), so that
@@ -113,39 +87,30 @@
           # the install to $out (postInstall then drops the copy, which the
           # embedded db makes redundant). installFlags land after makeFlags on
           # make's command line, and the last assignment wins.
-          #
-          # This is invisible locally: the older nix here gives the build a
-          # chroot whose root the builder may write, so `install -d /usr/...`
-          # succeeds and the flag looks harmless. CI's newer nix does not.
           installFlags = (old.installFlags or [ ])
             ++ [ "IDSDIR=${placeholder "out"}/share/misc" ];
-          # pciutils' Makefile builds its compiler as `$(CROSS_COMPILE)gcc`.
-          # The cross sets CROSS_COMPILE=<triple>-, but the engine cc-wrapper is
-          # a single unprefixed clang (`-target` selects the arch), so the
-          # prefixed name is "command not found". Drop the prefix so `gcc`
-          # resolves to the engine cc; the bintools (ar/ranlib) are present
-          # unprefixed too. Correct for native and every cross alike.
+          # pciutils' Makefile prefixes its tools with $(CROSS_COMPILE): `gcc`,
+          # `ar`, `ranlib`, `windres`. The cross sets CROSS_COMPILE=<triple>-, but
+          # the engine cc-wrapper is a single unprefixed clang (`-target`
+          # selects the arch), so the prefixed name is "command not found".
+          # An empty CROSS_COMPILE makes the Makefile use `cc` and the
+          # unprefixed ar/ranlib/windres, which the engine provides.
           makeFlags = (builtins.filter
             (f: !(pkgs.lib.hasPrefix "CROSS_COMPILE=" f)) (old.makeFlags or [ ]))
             # IDSDIR: the compiled-in fallback path for pci.ids. nixpkgs'
             # PREFIX=$out makes it `<store path>/share/pci.ids` — a path on the
             # build machine, and one that does not exist even there once
-            # postInstall drops the copy. Names come from the compiled-in db so
-            # it is never opened, but a store path in a shipped binary is worth
-            # a flag to avoid. Invisible to `nix-store -q --references`: under
+            # postInstall drops the copy. The compiled default is never opened
+            # (the embed patch reads the compiled-in db instead), but a store
+            # path in a shipped binary is worth a flag to avoid. Invisible to `nix-store -q --references`: under
             # the engine the fold's inputs are the module archives, not `out`.
             ++ [ "ZLIB=no" "CROSS_COMPILE=" "IDSDIR=/usr/share/misc" ]
             # DNS=no off Linux: names-net.c/names-cache.c (the online pci.ids DNS
             # lookup) #include <arpa/nameser.h> + <resolv.h>, which neither
             # nixpkgs' apple-sdk nor mingw ships — and unlike an unused include
             # they actually call res_query/ns_*, so the TUs can't compile without
-            # them. The feature is redundant here anyway (pci.ids is embedded,
-            # names resolve offline) and does live network queries against a
-            # self-contained binary's grain. Linux keeps DNS=yes (musl provides
-            # both headers).
+            # them. Linux keeps DNS=yes (musl provides both headers).
             ++ pkgs.lib.optional (isDarwin || isWindows) "DNS=no";
-          doCheck = false;
-          doInstallCheck = false;
         });
     in
     ulib.mkStandaloneFlake {

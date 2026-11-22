@@ -1,0 +1,18 @@
+Do not link -lresolv on darwin.
+
+lib/configure adds -lresolv to the darwin WITH_LIBS line unconditionally,
+not gated by DNS. With DNS=no the resolver is unused, and the engine's
+apple-sdk sysroot ships no libresolv, so ld64.lld fails with "library not
+found for -lresolv". Keep the frameworks the IOKit backend needs.
+
+--- a/lib/configure
++++ b/lib/configure
+@@ -135,7 +135,7 @@
+         darwin*)
+ 	        echo_n " darwin"
+ 		echo >>$c '#define PCI_HAVE_PM_DARWIN_DEVICE'
+-		echo >>$m 'WITH_LIBS+=-lresolv -framework CoreFoundation -framework IOKit'
++		echo >>$m 'WITH_LIBS+=-framework CoreFoundation -framework IOKit'
+ 		echo >>$c '#define PCI_HAVE_64BIT_ADDRESS'
+ 		LIBRESOLV=
+ 		LIBEXT=dylib
