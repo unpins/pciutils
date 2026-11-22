@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The embedded PCI ID database is used even when the system keeps its own
+  `pci.ids` in `/usr/share/misc`. Before, that file took over, so `lspci`
+  named devices from whatever version the system had. `lspci -i <file>` still
+  reads the database you give it.
+
 ## [3.15.0-2] - 2026-09-26
 
 ### Fixed

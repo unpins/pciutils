@@ -29,6 +29,12 @@ unpin install pciutils
 
 Listing devices needs no privilege on Linux and Windows — no `sudo`, no administrator, no driver. `setpci` (and the deep `lspci -vvv` dump) reads or writes configuration space, which needs root. macOS restricts PCI access at the OS level; see Build notes.
 
+## Man pages
+
+`lspci.8`, `setpci.8` and `pci.ids.5` (the format of the ID database) are
+embedded in the binary — read them with `unpin man pciutils lspci` and
+`unpin man pciutils setpci`.
+
 ## Build locally
 
 ```bash
@@ -50,15 +56,13 @@ The [Releases](https://github.com/unpins/pciutils/releases) page has standalone 
 
 ## Build notes
 
-- One multicall binary holds both programs. `pciutils` is the canonical name (a
-  busybox-style dispatcher); `lspci` and `setpci` dispatch on `argv[0]`. They
-  share `common.o` and the static `libpci`, linked once.
 - The PCI ID database (`pci.ids`) is embedded, so `lspci` resolves
-  vendor/device names with no companion file; `lspci -i <file>` overrides it.
-  The two program pages and `pci.ids.5` (the database's own format) are
-  embedded too — `unpin man pciutils lspci` / `unpin man pciutils setpci`.
-  The `pcilib.7` C API page is not: this binary ships the programs, not a
-  linkable library.
+  vendor/device names with no companion file. A `pci.ids` the system keeps in
+  `/usr/share/misc` is not read; `lspci -i <file>` uses another database.
+  The `pcilib.7` C API page is not embedded: this binary ships the programs,
+  not a linkable library.
+- Looking up unknown IDs online (`lspci -q`/`-qq`/`-Q`) works only on Linux:
+  macOS and Windows builds have no DNS resolver library to do it with.
 - Backends: Linux sysfs, Windows `cfgmgr32` (driverless — `lspci` lists with no
   admin, but `setpci` cannot write there), macOS IOKit. Windows is built
   with mingw-w64.
